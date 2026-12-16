@@ -5,7 +5,8 @@ import unittest
 
 from treeweld.core.git_worktree import (
     WorktreeError, create_worktree, destination_path, discover_repository,
-    linked_worktrees, list_worktrees, parse_worktrees, remove_worktree, resolve_checkout_branch,
+    attach_worktree_branch, linked_worktrees, list_worktrees, parse_worktrees, plan_branch_checkout,
+    remove_worktree, resolve_checkout_branch,
     resolve_commit, validate_worktree,
 )
 
@@ -95,6 +96,33 @@ class GitWorktreeTests(unittest.TestCase):
         self.assertFalse(item.detached)
         self.assertEqual(git(target, "symbolic-ref", "HEAD"), b"refs/heads/topic/compare\n")
         self.assertEqual(git(self.root, "symbolic-ref", "HEAD"), b"refs/heads/main\n")
+
+    def test_remote_ref_creates_local_tracking_branch_directly(self):
+        git(self.root, "remote", "add", "origin", os.path.join(self.parent, "not contacted"))
+        remote = "refs/remotes/origin/team/topic"
+        git(self.root, "update-ref", remote, "HEAD")
+        checkout = plan_branch_checkout(self.repo, "origin/team/topic")
+        target = destination_path(self.parent, "remote checkout")
+        create_worktree(self.repo, target, checkout.commit, branch="origin/team/topic", checkout=checkout)
+        self.assertEqual(git(target, "symbolic-ref", "HEAD"), b"refs/heads/team/topic\n")
+        self.assertEqual(git(target, "rev-parse", "--symbolic-full-name", "@{upstream}"), remote.encode() + b"\n")
+        with self.assertRaisesRegex(WorktreeError, "already checked out"):
+            plan_branch_checkout(self.repo, "origin/team/topic")
+
+    def test_attach_existing_detached_checkout_preserves_edits(self):
+        git(self.root, "remote", "add", "origin", os.path.join(self.parent, "not contacted"))
+        git(self.root, "update-ref", "refs/remotes/origin/topic", "HEAD")
+        checkout = plan_branch_checkout(self.repo, "origin/topic")
+        target = destination_path(self.parent, "detached checkout")
+        create_worktree(self.repo, target, checkout.commit)
+        tracked = os.path.join(target, "tracked.txt")
+        with open(tracked, "a", encoding="utf-8") as stream:
+            stream.write("keep this edit\n")
+        item = attach_worktree_branch(self.repo, target, "origin/topic", checkout)
+        self.assertEqual(item.branch, "topic")
+        self.assertEqual(git(target, "rev-parse", "--symbolic-full-name", "@{upstream}"), b"refs/remotes/origin/topic\n")
+        with open(tracked, encoding="utf-8") as stream:
+            self.assertTrue(stream.read().endswith("keep this edit\n"))
 
     def test_attach_never_falls_back_or_creates_a_branch(self):
         git(self.root, "tag", "tag-only")

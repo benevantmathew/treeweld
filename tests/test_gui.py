@@ -2,6 +2,7 @@ import os
 import tempfile
 import tkinter as tk
 import unittest
+from unittest.mock import patch
 
 from treeweld.core.document import Document
 from treeweld.gui.gui import DiffWindow
@@ -22,6 +23,73 @@ class WindowTests(unittest.TestCase):
                 file.write(value)
         self.app = DiffWindow(self.root, tuple(Document.read(path) for path in self.paths))
         self.root.update()
+
+    def test_clicking_text_selects_chunk_and_copy_updates_total(self):
+        left, right = self.app.editors
+        for editor, text in ((left, "header\nleft one\ncommon\nleft two\nfooter\n"),
+                             (right, "header\nright one\ncommon\nright two\nfooter\n")):
+            editor.replace("1.0", "end-1c", text)
+        self.app.refresh()
+        self.root.update()
+        self.assertEqual(self.app.chunk_count.get(), "2")
+        toolbar = self.app.spinner.master.pack_slaves()
+        slash, total = toolbar[toolbar.index(self.app.spinner) + 1:][:2]
+        self.assertEqual(slash.cget("text"), "/")
+        self.assertEqual(total.cget("textvariable"), str(self.app.chunk_count))
+        for editor, index, chunk in ((left, "4.2", "2"), (right, "2.2", "1")):
+            x, y, _, height = editor.bbox(index)
+            editor.event_generate("<Button-1>", x=x, y=y + height // 2)
+            editor.event_generate("<ButtonRelease-1>", x=x, y=y + height // 2)
+            self.root.update()
+            self.assertEqual(editor.index("insert"), index)
+            self.assertEqual(self.app.number.get(), chunk)
+        self.app.chunk_action("copy", 1)
+        self.assertEqual(self.app.chunk_count.get(), "1")
+        self.app.chunk_action("copy", 1)
+        self.assertEqual(self.app.chunk_count.get(), "0")
+        self.assertEqual(self.app.number.get(), "")
+
+    def test_discard_only_restores_the_selected_panes_last_saved_text(self):
+        left, right = self.app.editors
+        button = self.app.discard_buttons[0]
+        self.assertTrue(button.instate(["disabled"]))
+        left.insert("1.0", "saved ")
+        self.assertTrue(self.app.save(0))
+        saved = self.app.texts()[0]
+        left.insert("1.0", "draft ")
+        right.insert("1.0", "other draft ")
+        self.root.update()
+        self.assertFalse(button.instate(["disabled"]))
+        with patch("treeweld.gui.gui.messagebox.askyesno", side_effect=[False, True]):
+            button.invoke()
+            self.assertEqual(self.app.texts()[0], "draft " + saved)
+            button.invoke()
+        self.assertEqual(self.app.texts()[0], saved)
+        self.assertTrue(self.app.texts()[1].startswith("other draft "))
+        self.assertTrue(button.instate(["disabled"]))
+        with open(self.paths[0], encoding="utf-8") as stream:
+            self.assertEqual(stream.read(), saved)
+        self.press(left, "<Control-z>")
+        self.assertEqual(self.app.texts()[0], "draft " + saved)
+
+    def test_copy_arrow_buttons_show_tooltips_and_copy_in_each_direction(self):
+        buttons = {button.cget("text"): button for button in self.app.buttons}
+        for arrow, label, destination in (("←", "Copy to Left", 0), ("→", "Copy to Right", 1)):
+            with self.subTest(arrow=arrow):
+                button = buttons[arrow]
+                button.event_generate("<Enter>")
+                ready = tk.BooleanVar(self.root, False)
+                self.root.after(500, ready.set, True)
+                self.root.wait_variable(ready)
+                popup, = button.winfo_children()
+                self.assertEqual(popup.winfo_children()[0].cget("text"), label)
+                button.event_generate("<Leave>")
+                self.assertFalse(button.winfo_children())
+                button.invoke()
+                self.root.update()
+                self.assertEqual(self.app.texts()[destination], self.app.texts()[1 - destination])
+                self.app.editors[destination].edit_undo()
+                self.root.update()
 
     def test_theme_toggle_recolors_editors_without_losing_unsaved_changes(self):
         from treeweld.core.settings import load_theme

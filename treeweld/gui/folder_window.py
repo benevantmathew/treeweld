@@ -10,8 +10,9 @@ from treeweld.core.document import Document
 from treeweld.core.folder_diff import scan_folders
 from treeweld.core.settings import DEFAULT_THEME, MAX_FONT_SIZE, MIN_FONT_SIZE, load_editor_font, save_theme
 from treeweld.core.git_worktree import (
-    WorktreeError, check_removal, create_worktree, destination_path, discover_repository, linked_worktrees,
-    list_branches, list_worktrees, remove_worktree, resolve_checkout_branch, resolve_commit, validate_worktree,
+    WorktreeError, attach_worktree_branch, check_removal, create_worktree, destination_path, discover_repository,
+    linked_worktrees, list_branches, list_worktrees, plan_branch_checkout, remove_worktree, resolve_commit,
+    validate_worktree,
 )
 from treeweld.gui.file_picker import BROWSE, pick_folder, pick_ref, pick_worktree, pick_worktrees_to_delete
 from treeweld.gui.gui import DiffWindow, bind_zoom, make_editor_font
@@ -76,6 +77,8 @@ class FolderWindow:
         ttk.Label(bar, text="Changed files", style="Header.TLabel").pack(side="left")
         self.theme_button = ttk.Button(bar, command=self.toggle_theme)
         self.theme_button.pack(side="right")
+        self.discard_all_button = ttk.Button(bar, text="Discard All", command=self.discard_all, state="disabled")
+        self.discard_all_button.pack(side="right")
         ttk.Button(bar, text="Save All", command=self.save_all).pack(side="right", padx=4)
         ttk.Button(bar, text="Refresh", command=self.refresh).pack(side="right")
         ttk.Label(self.files_view, textvariable=self.left_path, style="Muted.TLabel").pack(anchor="w")
@@ -86,12 +89,15 @@ class FolderWindow:
         self.existing_button.pack(side="left")
         self.create_button = ttk.Button(worktrees, text="Create Worktree…", command=self.create_comparison_worktree)
         self.create_button.pack(side="left", padx=4)
+        self.attach_button = ttk.Button(worktrees, text="Attach Branch…", command=self.attach_right_branch)
+        self.attach_button.pack(side="left", padx=4)
         self.delete_button = ttk.Button(worktrees, text="Delete Selected…", command=self.delete_worktrees)
         self.delete_button.pack(side="left", padx=4)
         self.delete_all_button = ttk.Button(worktrees, text="Delete All…",
                                             command=lambda: self.delete_worktrees(delete_all=True))
         self.delete_all_button.pack(side="left", padx=4)
-        self.worktree_buttons = (self.existing_button, self.create_button, self.delete_button, self.delete_all_button)
+        self.worktree_buttons = (self.existing_button, self.create_button, self.attach_button,
+                                 self.delete_button, self.delete_all_button)
         self.worktree_status = ttk.Label(worktrees, style="Muted.TLabel")
         self.worktree_status.pack(side="left", padx=4)
         table = ttk.Frame(self.files_view)
@@ -122,6 +128,8 @@ class FolderWindow:
         self.refresh_files()
 
     def _refresh_worktree_headers(self):
+        self.attach_button.state(["disabled"])
+        self.attach_button.pack_forget()
         for side, path, label in zip(("Left", "Right"), self.folders, (self.left_path, self.right_path)):
             state = ""
             if path:
@@ -135,6 +143,9 @@ class FolderWindow:
                     source = self.created_refs.get(path)
                     if item.detached and source and source[0] == item.head:
                         state += f" from {display_path(source[1])}"
+                        if side == "Right" and self.worktree_job is None:
+                            self.attach_button.pack(side="left", padx=4, before=self.delete_button)
+                            self.attach_button.state(["!disabled"])
             description = f"[{state}]  " if state else ""
             label.set(f"{side}: {description}{display_path(path) if path else 'No worktree selected'}")
 
@@ -191,8 +202,8 @@ class FolderWindow:
             if selection is None:
                 return
             ref, attaching = selection
-            branch = ref if attaching else None
-            commit = resolve_checkout_branch(repo, branch) if attaching else resolve_commit(repo, ref)
+            checkout = plan_branch_checkout(repo, ref) if attaching else None
+            commit = checkout.commit if checkout else resolve_commit(repo, ref)
             parent = pick_folder("Choose the existing parent folder", parent=self.root,
                                  initialdir=self._picker_start(repo))
             if not parent:
@@ -206,7 +217,7 @@ class FolderWindow:
             return
         prompt = (f"Ref: {display_path(ref)}\nCommit: {commit}\n"
                   f"Destination: {display_path(destination)}\n\n"
-                  + (f"Create checked out on branch {display_path(ref)}?" if attaching
+                  + (f"Create checked out on branch {self._checkout_description(checkout)}?" if checkout
                      else "Create with detached HEAD?"))
         if not messagebox.askyesno("Confirm worktree creation", prompt, parent=self.root):
             return
@@ -218,7 +229,43 @@ class FolderWindow:
                 self._set_right_folder(worktree.path)
 
         self._run_worktree_job("Creating worktree…",
-                               lambda: create_worktree(repo, destination, commit, branch=branch), created)
+                               lambda: create_worktree(repo, destination, commit,
+                                                       branch=ref if checkout else None, checkout=checkout), created)
+
+    @staticmethod
+    def _checkout_description(checkout):
+        description = display_path(checkout.name)
+        if checkout.upstream:
+            description += f" (tracking {display_path(checkout.upstream.removeprefix('refs/remotes/'))})"
+        return description
+
+    def attach_right_branch(self):
+        if not self._ready_to_switch():
+            return
+        right = self.folders[1]
+        source = self.created_refs.get(right)
+        if right is None or source is None:
+            return
+        commit, ref = source
+        try:
+            repo = discover_repository(self.folders[0])
+            checkout = plan_branch_checkout(repo, ref)
+            if checkout.commit != commit:
+                raise WorktreeError("The source branch moved since checkout. Use Create Worktree to compare its new tip.")
+        except WorktreeError as exc:
+            messagebox.showerror("Could not attach branch", display_path(str(exc)), parent=self.root)
+            return
+        if not messagebox.askyesno("Attach branch",
+                                   f"Attach {display_path(right)} to {self._checkout_description(checkout)}?",
+                                   parent=self.root):
+            return
+
+        def attached(_result, error):
+            if error:
+                messagebox.showerror("Could not attach branch", display_path(error), parent=self.root)
+            self.refresh()
+
+        self._run_worktree_job("Attaching branch…", lambda: attach_worktree_branch(repo, right, ref, checkout), attached)
 
     def delete_worktrees(self, *, delete_all=False):
         if not self._ready_to_switch():
@@ -300,6 +347,7 @@ class FolderWindow:
         for button in self.worktree_buttons:
             button.state(["!disabled"])
         self.worktree_status.configure(text="")
+        self._refresh_worktree_headers()
         finish(result, error)
 
     def _set_right_folder(self, path):
@@ -410,6 +458,7 @@ class FolderWindow:
         selected = next((self.rows.get(row) for row in self.tree.selection()), None)
         first, _ = self.tree.yview()
         dirty = {name for name, editor in self.editors.items() if editor.dirty_sides()}
+        self.discard_all_button.state(["!disabled" if dirty else "disabled"])
         self.tree.delete(*self.tree.get_children())
         self.rows.clear()
         for name in sorted(self.changes.keys() | dirty, key=lambda name: (name.casefold(), name)):
@@ -486,6 +535,16 @@ class FolderWindow:
         if self.active_editor is not None:
             self.active_editor.status.set("Saved all changed files" if all(results) else "Some changes could not be saved")
         return all(results)
+
+    def discard_all(self):
+        dirty = [(editor, sides) for editor in self.editors.values() if (sides := editor.dirty_sides())]
+        if not dirty:
+            return
+        if messagebox.askyesno("Discard all changes", "Discard all unsaved edits? Saved files will not be changed.",
+                               default="no", parent=self.root):
+            for editor, sides in dirty:
+                editor.discard_unsaved(sides)
+            self._show_rows()
 
     def close(self):
         if self.worktree_job is not None:

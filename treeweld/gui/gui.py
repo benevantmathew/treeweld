@@ -21,6 +21,38 @@ def bind_zoom(root, action, reset):
         root.bind(key, lambda _e: (reset(), "break")[1])
 
 
+def add_tooltip(widget, text):
+    job = popup = None
+
+    def hide(_event=None):
+        nonlocal job, popup
+        if job is not None:
+            widget.after_cancel(job)
+            job = None
+        if popup is not None:
+            popup.destroy()
+            popup = None
+
+    def show():
+        nonlocal job, popup
+        job = None
+        if not widget.winfo_viewable():
+            return
+        popup = tk.Toplevel(widget)
+        popup.wm_overrideredirect(True)
+        popup.wm_geometry(f"+{widget.winfo_rootx()}+{widget.winfo_rooty() + widget.winfo_height() + 4}")
+        ttk.Label(popup, text=text, padding=(6, 3), relief="solid").pack()
+
+    def schedule(_event):
+        nonlocal job
+        hide()
+        job = widget.after(450, show)
+
+    widget.bind("<Enter>", schedule, add="+")
+    for event in ("<Leave>", "<ButtonPress>", "<Unmap>", "<Destroy>"):
+        widget.bind(event, hide, add="+")
+
+
 def make_editor_font(root, family, size):
     editor_font = font.nametofont("TkFixedFont", root=root).copy()
     if family and any(family.casefold() == name.casefold() for name in font.families(root)):
@@ -50,8 +82,10 @@ class DiffWindow:
         self.scrolling = False
         self.destroying = False
         self.number = tk.StringVar(root, "")
+        self.chunk_count = tk.StringVar(root, "0")
         self.status = tk.StringVar(root)
         self.editors, self.gutters, self.headers = [], [], []
+        self.discard_buttons = []
         self.padding_tags = set()
         self.chunk_lines = [{}, {}]
         self.buttons = []
@@ -100,13 +134,15 @@ class DiffWindow:
         ttk.Label(bar, text="CHUNK", style="Muted.TLabel").pack(side="left", padx=(0, 5))
         self.spinner = ttk.Spinbox(bar, from_=1, to=1, width=5, textvariable=self.number, command=self.jump)
         self.spinner.pack(side="left")
+        ttk.Label(bar, text="/", style="Muted.TLabel").pack(side="left", padx=3)
+        ttk.Label(bar, textvariable=self.chunk_count, style="Muted.TLabel").pack(side="left", padx=(0, 5))
         self.spinner.bind("<Return>", lambda _e: self.jump())
         self._button(bar, "Go", self.jump)
         self._button(bar, "Prev", lambda: self.step(-1))
         self._button(bar, "Next", lambda: self.step(1))
         ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=9)
-        self._button(bar, "Copy to Left", lambda: self.chunk_action("copy", 1), "Accent.TButton")
-        self._button(bar, "Copy to Right", lambda: self.chunk_action("copy", 0), "Accent.TButton")
+        self._button(bar, "←", lambda: self.chunk_action("copy", 1), "Accent.TButton", tooltip="Copy to Left")
+        self._button(bar, "→", lambda: self.chunk_action("copy", 0), "Accent.TButton", tooltip="Copy to Right")
         self._button(bar, "Remove Left", lambda: self.chunk_action("remove", 0))
         self._button(bar, "Remove Right", lambda: self.chunk_action("remove", 1))
         body = ttk.Panedwindow(self.host, orient="horizontal")
@@ -155,8 +191,11 @@ class DiffWindow:
         self.theme_button.configure(text=self._theme_button_text())
         self._queue_gutters()
 
-    def _button(self, bar, label, command, style="TButton"):
+    def _button(self, bar, label, command, style="TButton", *, tooltip=None):
         button = ttk.Button(bar, text=label, command=command, style=style)
+        if tooltip:
+            button.configure(width=3)
+            add_tooltip(button, tooltip)
         button.pack(side="left", padx=2)
         self.buttons.append(button)
 
@@ -166,6 +205,9 @@ class DiffWindow:
         body.add(frame, weight=1)
         header = ttk.Frame(frame, padding=(8, 4))
         header.pack(fill="x")
+        discard = ttk.Button(header, text="Discard", command=lambda: self.discard(side))
+        discard.pack(side="right", padx=(4, 0))
+        self.discard_buttons.append(discard)
         ttk.Button(header, text="Save", command=lambda: self.save(side)).pack(side="right")
         title = ttk.Label(header, style="Header.TLabel", width=1)
         title.pack(fill="x", expand=True)
@@ -193,6 +235,7 @@ class DiffWindow:
         text.edit_modified(False)
         text.bind("<<Modified>>", lambda _e: self._modified(text))
         text.bind("<FocusIn>", lambda _e: setattr(self, "active", side))
+        text.bind("<Button-1>", lambda event: self._select_clicked_chunk(side, event))
         # Widget bindings win over Tk's Text class shortcuts (Ctrl+Y can paste).
         for key, redo in (("<Control-z>", False), ("<Control-y>", True), ("<Control-Shift-Z>", True),
                           ("<<Undo>>", False), ("<<Redo>>", True)):
@@ -206,6 +249,17 @@ class DiffWindow:
         text.tag_raise("sel")
         self.editors.append(text)
         self.gutters.append(gutter)
+
+    def _select_clicked_chunk(self, side, event):
+        if self.refresh_job is not None or any(editor.edit_modified() for editor in self.editors):
+            self.refresh()
+        # Leave the Text class binding in charge of caret placement and selection.
+        row = int(event.widget.index(f"@{event.x},{event.y}").split(".")[0]) - 1
+        for chunk in self.diff.chunks:
+            start, stop = chunk.ranges[side]
+            if start <= row < stop:
+                self._select(chunk.number)
+                break
 
     def texts(self):
         return tuple(editor.get("1.0", "end-1c") for editor in self.editors)
@@ -221,7 +275,9 @@ class DiffWindow:
     def _update_headers(self, values=None):
         for side, (value, doc) in enumerate(zip(values or self.texts(), self.docs)):
             label = "LEFT" if side == 0 else "RIGHT"
-            mark = " *" if value != doc.text else ""
+            dirty = value != doc.text
+            mark = " *" if dirty else ""
+            self.discard_buttons[side].state(["!disabled" if dirty else "disabled"])
             missing = "  (missing; save to create)" if doc.raw is None else ""
             self.headers[side].configure(text=f"{label}  /  {os.path.basename(doc.path)}{mark}{missing}")
 
@@ -233,6 +289,7 @@ class DiffWindow:
         self.diff = compare(*values)
         self._update_headers(values)
         count = len(self.diff.chunks)
+        self.chunk_count.set(str(count))
         self.spinner.configure(to=max(1, count))
         self._select(min(self._number(default=1), count))
         self.chunk_lines = [{}, {}]
@@ -434,6 +491,23 @@ class DiffWindow:
         if self.on_saved:
             self.on_saved()
         return True
+
+    def discard(self, side):
+        if side not in self.dirty_sides():
+            return
+        if messagebox.askyesno("Discard changes", "Discard unsaved edits in this pane?",
+                               default="no", parent=self.root):
+            self.discard_unsaved((side,))
+
+    def discard_unsaved(self, sides):
+        for side in sides:
+            editor = self.editors[side]
+            editor.edit_separator()
+            editor.replace("1.0", "end-1c", self.docs[side].text)
+            editor.edit_separator()
+            editor.edit_modified(False)
+        self.refresh()
+        self.status.set("Discarded unsaved edits")
 
     def dirty_sides(self):
         return [side for side, (value, doc) in enumerate(zip(self.texts(), self.docs)) if value != doc.text]

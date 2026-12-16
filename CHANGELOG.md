@@ -1,5 +1,7 @@
 # 0.1.0
 
+- Support local tracking branches from remote refs, both at worktree creation and through Attach Branch for a detached comparison.
+
 - Added an explicit Check out branch option when creating a worktree, with detached HEAD still the default.
 
 - Show branch and commit details above folder diffs and add confirmed selective or bulk removal of clean linked worktrees.

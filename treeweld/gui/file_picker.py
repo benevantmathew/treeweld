@@ -80,7 +80,7 @@ class _RefDialog(simpledialog.Dialog):
         self.entry = ttk.Combobox(master, values=self.branches, width=42)
         self.entry.pack(fill="x", pady=(4, 0))
         self.attach = tk.BooleanVar(master, False)
-        ttk.Checkbutton(master, text="Check out branch (existing local branches only)",
+        ttk.Checkbutton(master, text="Check out branch (create local tracking branch if needed)",
                         variable=self.attach).pack(anchor="w", pady=(8, 0))
         ttk.Label(master, text="Leave unchecked to compare with a detached HEAD.").pack(anchor="w")
         return self.entry

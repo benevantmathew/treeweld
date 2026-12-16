@@ -208,6 +208,25 @@ class WorktreeWindowTests(unittest.TestCase):
         self.assertEqual(git(dest, "symbolic-ref", "HEAD"), b"refs/heads/feature\n")
         self.assertIn("[feature (", self.window.right_path.get())
 
+    def test_attach_button_updates_detached_remote_checkout_header(self):
+        git(self.left, "remote", "add", "origin", os.path.join(self.parent, "not contacted"))
+        git(self.left, "update-ref", "refs/remotes/origin/feature", "HEAD")
+        dest = os.path.join(self.parent, "remote checkout")
+        with (patch.dict(os.environ, {"PICK_PATH": self.parent}),
+              patch("treeweld.gui.folder_window.pick_ref", return_value=("origin/feature", False)),
+              patch("treeweld.gui.folder_window.simpledialog.askstring", return_value="remote checkout"),
+              patch("treeweld.gui.folder_window.messagebox.askyesno", return_value=True)):
+            self.window.create_button.invoke()
+            self.wait(lambda: self.window.worktree_job is None and self.window.poll_job is None)
+            self.assertIn("Detached HEAD", self.window.right_path.get())
+            self.assertIn("from origin/feature", self.window.right_path.get())
+            self.assertTrue(self.window.attach_button.winfo_ismapped())
+            self.window.attach_button.invoke()
+            self.wait(lambda: self.window.worktree_job is None and self.window.poll_job is None)
+        self.assertEqual(self.window.folders[1], dest)
+        self.assertIn("[feature (", self.window.right_path.get())
+        self.assertFalse(self.window.attach_button.winfo_ismapped())
+
     def test_git_creation_error_keeps_current_comparison(self):
         os.rename(self.linked, self.linked + "moved")
         before = self.registered()

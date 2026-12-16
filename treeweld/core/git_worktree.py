@@ -138,29 +138,83 @@ def list_local_branches(repo):
 
 
 def list_remote_branches(repo):
-    result = _git(repo.root, "for-each-ref", "--format=%(refname:short)", "refs/remotes/")
-    # <remote>/HEAD is a symbolic pointer (e.g. "origin/HEAD" -> "origin/main"),
-    # not a checkout-able branch itself.
-    return [name for name in os.fsdecode(result).splitlines() if not name.endswith("/HEAD")]
+    result = _git(repo.root, "for-each-ref", "--format=%(refname:lstrip=2)%00%(symref)", "refs/remotes/")
+    entries = (line.split("\0", 1) for line in os.fsdecode(result).splitlines())
+    return [name for name, symbolic in entries if not symbolic]
 
 
 def list_branches(repo):
     """Local branches first, then remote-tracking branches (e.g. "origin/feature")."""
-    return list_local_branches(repo) + list_remote_branches(repo)
+    locals_ = list_local_branches(repo)
+    return locals_ + [f"refs/remotes/{name}" if name in locals_ else name for name in list_remote_branches(repo)]
 
 
 def _branch_in_use(repo, branch):
     return any(item.branch == branch for item in _registered_worktrees(repo) if not item.bare)
 
 
-def resolve_checkout_branch(repo, branch):
-    if branch not in list_local_branches(repo):
-        raise WorktreeError("Check out branch requires an existing local branch. Uncheck it for tags, commits, "
-                            "or remote-tracking branches.")
+@dataclass(frozen=True)
+class BranchCheckout:
+    name: str
+    commit: str
+    upstream: str | None = None
+    create: bool = False
+
+
+def plan_branch_checkout(repo, ref):
+    locals_ = list_local_branches(repo)
+    local = ref.removeprefix("refs/heads/")
+    upstream = None
+    if not ref.startswith("refs/remotes/") and local in locals_:
+        branch = local
+        commit = resolve_commit(repo, f"refs/heads/{branch}")
+    else:
+        tracking = ref.removeprefix("refs/remotes/")
+        remotes = os.fsdecode(_git(repo.root, "remote")).splitlines()
+        remote = max((name for name in remotes if tracking.startswith(name + "/")), key=len, default=None)
+        if ref.startswith("refs/heads/") or remote is None or tracking not in list_remote_branches(repo):
+            raise WorktreeError("Check out branch requires a local or remote-tracking branch, not a tag or commit.")
+        branch = tracking[len(remote) + 1:]
+        upstream = f"refs/remotes/{tracking}"
+        commit = resolve_commit(repo, upstream)
     if _branch_in_use(repo, branch):
-        raise WorktreeError(f"Branch {branch} is already checked out. Use its existing worktree or uncheck "
-                            "Check out branch to compare with a detached HEAD.")
-    return resolve_commit(repo, f"refs/heads/{branch}")
+        raise WorktreeError(f"Branch {branch} is already checked out. Use its existing worktree or compare detached.")
+    if upstream and branch in locals_:
+        if resolve_commit(repo, f"refs/heads/{branch}") != commit or _upstream(repo.root, branch) != upstream:
+            raise WorktreeError(f"Local branch {branch} does not match {tracking} or track it. "
+                                "Select the local branch explicitly or compare detached.")
+    return BranchCheckout(branch, commit, upstream, branch not in locals_)
+
+
+def _upstream(path, branch):
+    return os.fsdecode(_git(path, "for-each-ref", "--format=%(upstream)",
+                            f"refs/heads/{branch}")).strip()
+
+
+def resolve_checkout_branch(repo, branch):
+    return plan_branch_checkout(repo, branch).commit
+
+
+def attach_worktree_branch(repo, destination, ref, expected):
+    item = validate_worktree(repo, destination)
+    if item.locked or not item.detached or item.head != expected.commit:
+        raise WorktreeError("The worktree must still be unlocked and detached at the selected branch tip.")
+    if plan_branch_checkout(repo, ref) != expected:
+        raise WorktreeError("The branch changed since confirmation. Choose it again.")
+    if expected.create:
+        _git(destination, "switch", "--track", "-c", expected.name, "--", expected.upstream)
+    else:
+        _git(destination, "switch", "--no-guess", "--", expected.name)
+    return _verify_branch(repo, destination, expected)
+
+
+def _verify_branch(repo, destination, checkout):
+    item = validate_worktree(repo, destination)
+    if item.detached or item.branch != checkout.name or item.head != checkout.commit:
+        raise WorktreeError("The worktree did not attach to the expected branch and commit.")
+    if checkout.upstream and _upstream(destination, checkout.name) != checkout.upstream:
+        raise WorktreeError("The branch upstream does not match the selected remote-tracking ref.")
+    return item
 
 
 def resolve_commit(repo, ref):
@@ -184,7 +238,7 @@ def destination_path(parent, child):
     return destination
 
 
-def create_worktree(repo, destination, commit, *, branch=None):
+def create_worktree(repo, destination, commit, *, branch=None, checkout=None):
     if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", commit):
         raise WorktreeError("A resolved commit ID is required.")
     destination = os.path.abspath(destination)
@@ -197,10 +251,16 @@ def create_worktree(repo, destination, commit, *, branch=None):
         raise WorktreeError("The left repository changed. Open the comparison again.")
 
     if branch is not None:
-        if resolve_checkout_branch(repo, branch) != commit:
+        current = plan_branch_checkout(repo, branch)
+        if current.commit != commit or (checkout is not None and checkout != current):
             raise WorktreeError("The branch moved since confirmation. Choose the branch again.")
-        # Git attaches a local branch by its short name, not refs/heads/NAME.
-        _git(repo.root, "worktree", "add", "--no-guess-remote", "--", destination, branch)
+        checkout = current
+        if checkout.create:
+            _git(repo.root, "worktree", "add", "--no-guess-remote", "--track", "-b", checkout.name,
+                 "--", destination, checkout.upstream)
+        else:
+            # Git attaches an existing branch by short name, not refs/heads/NAME.
+            _git(repo.root, "worktree", "add", "--no-guess-remote", "--", destination, checkout.name)
     else:
         _git(repo.root, "worktree", "add", "--detach", "--", destination, commit)
 
@@ -209,8 +269,7 @@ def create_worktree(repo, destination, commit, *, branch=None):
         if worktree.head != commit or resolve_commit(discover_repository(destination), "HEAD") != commit:
             raise WorktreeError("The target HEAD does not match the selected commit.")
         if branch is not None:
-            if worktree.detached or worktree.branch != branch:
-                raise WorktreeError("The worktree did not attach to the expected branch.")
+            return _verify_branch(repo, destination, checkout)
         elif not worktree.detached:
             raise WorktreeError("The worktree was not created with a detached HEAD.")
     except WorktreeError as exc:

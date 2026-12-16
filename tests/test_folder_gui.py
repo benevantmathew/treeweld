@@ -129,6 +129,34 @@ class FolderWindowTests(unittest.TestCase):
         self.assertFalse(any(self.window.tree.item(row, "text").endswith(" *")
                              for row in self.window.tree.get_children()))
 
+    def test_discard_all_resets_cached_edits_without_writing_files(self):
+        write_text(self.right, "only-right.txt", "right only\n")
+        self.window.refresh_files()
+        self.wait(lambda: "only-right.txt" in self.window.changes)
+        self.click_file("one.txt")
+        one = self.window.active_editor
+        one.editors[0].insert("1.0", "saved ")
+        self.assertTrue(one.save(0))
+        one.editors[0].insert("1.0", "draft ")
+        one.editors[1].insert("1.0", "draft ")
+        one.back_button.invoke()
+        self.click_file("only-right.txt")
+        missing = self.window.active_editor
+        missing.editors[0].insert("1.0", "do not create")
+        missing.back_button.invoke()
+        write_text(self.right, "one.txt", "external change\n")
+        with patch("treeweld.gui.folder_window.messagebox.askyesno", return_value=True) as confirm:
+            self.window.discard_all_button.invoke()
+        confirm.assert_called_once()
+        self.assertEqual(one.texts(), ("saved left\n", "right\n"))
+        self.assertEqual(missing.texts(), ("", "right only\n"))
+        self.assertFalse(os.path.exists(os.path.join(self.left, "only-right.txt")))
+        self.assertEqual(self.contents(self.left, "one.txt"), "saved left\n")
+        self.assertEqual(self.contents(self.right, "one.txt"), "external change\n")
+        self.assertTrue(self.window.discard_all_button.instate(["disabled"]))
+        self.assertFalse(any(self.window.tree.item(row, "text").endswith(" *")
+                             for row in self.window.tree.get_children()))
+
     def test_copy_to_missing_side_and_save_all_removes_difference(self):
         write_text(self.right, "only-right.txt", "new contents\n")
         self.window.refresh_files()

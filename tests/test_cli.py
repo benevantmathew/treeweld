@@ -30,12 +30,13 @@ class CliTests(unittest.TestCase):
             repo = make_repo(os.path.join(directory, "repo with spaces"))
             nested = os.path.join(repo, "nested")
             os.mkdir(nested)
-            with (patch("tkinter.Tk") as make_root,
-                  patch("treeweld.gui.folder_window.FolderWindow") as window,
-                  patch("treeweld.main.load_theme", return_value="dark")):
-                self.assertEqual(main(["--worktree", nested]), 0)
-            window.assert_called_once_with(make_root.return_value, (repo, None), theme="dark")
-            make_root.return_value.after_idle.assert_called_once_with(window.return_value.start_worktree_comparison)
+            for flag in ("--worktree", "--wt"):
+                with (self.subTest(flag=flag), patch("tkinter.Tk") as make_root,
+                      patch("treeweld.gui.folder_window.FolderWindow") as window,
+                      patch("treeweld.main.load_theme", return_value="dark")):
+                    self.assertEqual(main([flag, nested]), 0)
+                    window.assert_called_once_with(make_root.return_value, (repo, None), theme="dark")
+                    make_root.return_value.after_idle.assert_called_once_with(window.return_value.start_worktree_comparison)
 
     def test_cancel_folder_picker_exits_without_comparison(self):
         with patch("tkinter.Tk") as make_root, patch("treeweld.gui.folder_window.FolderWindow") as window, \

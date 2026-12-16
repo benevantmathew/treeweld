@@ -28,6 +28,8 @@ means right only; Deleted means left only. Click a filename to open its diff in
 the same window, then use Back to Files to return. An asterisk marks unsaved
 edits. Going back preserves both panes and their undo history. Ctrl+Alt+S saves
 all edited files from either view; Ctrl+S still saves only the active pane.
+Use **Discard** next to a pane’s Save button, or **Discard All** in the file
+list, to restore the last saved text without writing or deleting any files.
 
 `--folders` uses Zenity when available and Tk's directory picker otherwise.
 The scan is recursive, compares on-disk contents, and skips `.git` and symlinks.
@@ -41,6 +43,8 @@ Open a repository directly without a placeholder right-hand folder:
 
 ```sh
 treeweld --worktree ~/scripts/dotfiles
+# Equivalent shorthand:
+treeweld --wt ~/scripts/dotfiles
 ```
 
 Treeweld opens the comparison immediately if there is one other accessible
@@ -55,9 +59,14 @@ With Git installed and the left folder inside a checkout, the folder view offers
   Treeweld checks that the selected worktree belongs to the left repository.
 - **Create Worktree…**: enter a branch, tag, or commit, choose an existing parent
   directory, then name a new child folder. Leave **Check out branch** unchecked
-  for a detached checkout, or enable it to attach an existing local branch
-  that is not checked out elsewhere. Treeweld confirms the mode, commit, and
-  destination before creating the worktree. It never silently switches modes.
+  for a detached checkout, or enable it to attach a local branch. Selecting a
+  remote-tracking ref such as `origin/feature` can create a local `feature`
+  branch that tracks it, without fetching. The local branch must not be checked
+  out elsewhere. Treeweld confirms the mode, commit, and destination first.
+- **Attach Branch…** appears for a detached right-hand checkout created in the
+  current session from a known ref. It attaches at the same commit, creating a
+  tracking branch if needed. If the source branch has moved, use **Create
+  Worktree…** to compare its new tip instead.
   Choose a destination alongside the left checkout to avoid scanning it as part
   of the left folder.
 
@@ -70,7 +79,7 @@ deleted. Locked worktrees and worktrees containing changes, untracked files, or
 ignored files are not removed. If deletion fails, Treeweld stays open.
 
 Save or undo pending edits before changing the right folder or deleting a
-worktree. Treeweld does not force removals, fetch refs, create branches, or
+worktree. Treeweld does not force removals, fetch refs, or
 remove worktrees automatically. The folder view still compares on-disk files,
 not just tracked changes.
 

@@ -20,7 +20,7 @@ def build_parser():
     parser.add_argument("fileb", metavar="RIGHT", nargs="?", help="File or folder on the right")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--folders", action="store_true", help="Pick the left and right folders using Zenity")
-    mode.add_argument("--worktree", metavar="REPO", help="Compare a repository with an existing or new worktree")
+    mode.add_argument("--worktree", "--wt", metavar="REPO", help="Compare a repository with an existing or new worktree")
     parser.add_argument("--theme", choices=THEMES,
                         help="Override the theme for this run (default: dark; settings.json saves your preference)")
     parser.add_argument("-v", "--version", action="version", version=f"%(prog)s {__version__}")
