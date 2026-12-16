@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "treeweld"
+dynamic = ["version"]
+description = "A merge Tool"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "Benevant Mathew" }]
+classifiers = ["Programming Language :: Python :: 3", "Topic :: Text Editors"]
+
+[project.scripts]
+treeweld = "treeweld.main:main"
+
+[project.urls]
+Repository = "https://github.com/benevantmathew/treeweld"
+
+[tool.setuptools.packages.find]
+include = ["treeweld", "treeweld.*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "treeweld.version.__version__" }
