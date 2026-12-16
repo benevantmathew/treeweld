@@ -1,4 +1,5 @@
 import os
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -38,6 +39,20 @@ class FolderTests(unittest.TestCase):
         self.assertEqual(actual, {"added.txt": "Added", "deleted.txt": "Deleted",
                                   os.path.join("nested", "file with spaces.txt"): "Modified",
                                   **({"tab\tname": "Added"} if os.name != "nt" else {})})
+
+    def test_hide_ignored_respects_nested_rules_and_keeps_tracked_counterpart(self):
+        for root in (self.left, self.right):
+            subprocess.run(["git", "-C", root, "init", "-q"], check=True)
+            write_text(root, ".gitignore", "*.cache\n")
+            write_text(root, "nested/.gitignore", "!keep.cache\n")
+        for root, value in ((self.left, "old"), (self.right, "new")):
+            for name in ("scratch\tname.cache", "tracked.cache", "nested/keep.cache"):
+                write_text(root, name, value)
+        subprocess.run(["git", "-C", self.left, "add", "-f", "tracked.cache"], check=True)
+        write_text(self.right, "right-only.cache", "new")
+        self.assertIn("scratch\tname.cache", dict(scan_folders(self.left, self.right)))
+        self.assertEqual(dict(scan_folders(self.left, self.right, hide_ignored=True)),
+                         {"tracked.cache": "Modified", os.path.join("nested", "keep.cache"): "Modified"})
 
     def test_missing_file_created_only_on_save_and_never_overwrites(self):
         name = os.path.join("nested", "new.txt")

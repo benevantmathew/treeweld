@@ -2,7 +2,7 @@
 
 A merge Tool
 
-Version 0.1.0 · Released 17 December 2026
+Version 0.2.0 · Released 17 December 2026
 
 Treeweld compares two UTF-8 text files in a VS Code–style diff window, with editable panes, aligned lines, and inline red/green highlights. It uses Python 3.11+ and Tkinter; install your system's Tk support if your Python does not include it.
 
@@ -54,8 +54,10 @@ list, to restore the last saved text without writing or deleting any files.
 
 `--folders` uses Zenity when available and Tk's directory picker otherwise.
 The scan is recursive, compares on-disk contents, and skips `.git` and symlinks.
-Git ignore rules do not apply to the scan. Binary files can be listed but not
-edited. A missing side is a blank pane; saving it creates the file, not deleting
+Enable **Hide Git-ignored files** to filter ignored files using each checkout’s
+Git rules. Tracked counterparts and files with unsaved edits stay visible. The
+filter is off by default and has no effect outside Git repositories.
+Binary files can be listed but not edited. A missing side is a blank pane; saving it creates the file, not deleting
 anything on the other side. Use Refresh to rescan the folders.
 
 ### Compare a Git worktree

@@ -2,6 +2,7 @@
 
 import os
 import stat
+import subprocess
 
 
 def _files(root):
@@ -30,13 +31,32 @@ def _same_contents(left, right):
         return second.read(1) == b""
 
 
-def scan_folders(left, right):
+def _ignored_paths(root, files):
+    if not files:
+        return set()
+    paths = b"".join(os.fsencode(name) + b"\0" for name in files)
+    try:
+        result = subprocess.run(["git", "-C", root, "check-ignore", "-z", "--stdin"],
+                                input=paths, capture_output=True, check=False)
+    except OSError:
+        return set()
+    if result.returncode != 0:
+        return set()  # No matches, no Git repository, or unavailable rules.
+    return {os.fsdecode(name) for name in result.stdout.split(b"\0") if name}
+
+
+def scan_folders(left, right, *, hide_ignored=False):
     for folder in (left, right):
         if not os.path.isdir(folder):
             raise OSError(f"Not a directory: {folder}")
     a, b = _files(left), _files(right)
+    hidden = set()
+    if hide_ignored:
+        left_ignored, right_ignored = _ignored_paths(left, a), _ignored_paths(right, b)
+        # Hide only when every existing copy is ignored, never a tracked counterpart.
+        hidden = (left_ignored - b.keys()) | (right_ignored - a.keys()) | (left_ignored & right_ignored)
     changes = []
-    for name in sorted(a.keys() | b.keys(), key=lambda name: (name.casefold(), name)):
+    for name in sorted((a.keys() | b.keys()) - hidden, key=lambda name: (name.casefold(), name)):
         if name not in a:
             status = "Added"
         elif name not in b:

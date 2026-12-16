@@ -1,4 +1,5 @@
 import os
+import subprocess
 import tempfile
 import time
 import tkinter as tk
@@ -128,6 +129,21 @@ class FolderWindowTests(unittest.TestCase):
         self.assertEqual(self.contents(self.left, "two.txt"), "third left\n")
         self.assertFalse(any(self.window.tree.item(row, "text").endswith(" *")
                              for row in self.window.tree.get_children()))
+
+    def test_hide_ignored_checkbox_rescans_and_keeps_unsaved_rows(self):
+        for root in (self.left, self.right):
+            subprocess.run(["git", "-C", root, "init", "-q"], check=True)
+            write_text(root, ".gitignore", "one.txt\ntwo.txt\n")
+        self.click_file("one.txt")
+        editor = self.window.active_editor
+        editor.editors[0].insert("1.0", "draft ")
+        editor.back_button.invoke()
+        self.window.hide_ignored_checkbox.invoke()
+        self.wait(lambda: self.window.poll_job is None and not self.window.changes)
+        self.assertEqual(set(self.window.rows.values()), {"one.txt"})
+        self.assertIs(self.window.editors["one.txt"], editor)
+        self.window.hide_ignored_checkbox.invoke()
+        self.wait(lambda: "two.txt" in self.window.changes)
 
     def test_discard_all_resets_cached_edits_without_writing_files(self):
         write_text(self.right, "only-right.txt", "right only\n")

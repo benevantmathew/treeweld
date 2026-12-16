@@ -1,3 +1,7 @@
+# 0.2.0 — 17 December 2026
+
+- Added a folder-view checkbox to hide Git-ignored files without hiding tracked counterparts or unsaved edits.
+
 # 0.1.0 — 17 December 2026
 
 - Added CLI flags for author, email, and release date.
