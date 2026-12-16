@@ -1,4 +1,6 @@
-# 0.1.0
+# 0.1.0 — 17 December 2026
+
+- Added CLI flags for author, email, and release date.
 
 - Support local tracking branches from remote refs, both at worktree creation and through Attach Branch for a detached comparison.
 

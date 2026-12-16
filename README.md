@@ -2,9 +2,20 @@
 
 A merge Tool
 
+Version 0.1.0 · Released 17 December 2026
+
 Treeweld compares two UTF-8 text files in a VS Code–style diff window, with editable panes, aligned lines, and inline red/green highlights. It uses Python 3.11+ and Tkinter; install your system's Tk support if your Python does not include it.
 
 ## Install and run
+
+From PyPI:
+
+```sh
+uv tool install treeweld
+```
+
+On Arch Linux, install the `treeweld` AUR package. Git is needed for worktree
+operations; Zenity is optional for native folder pickers.
 
 From this checkout:
 
@@ -15,6 +26,16 @@ treeweld --theme light filea fileb
 ```
 
 For an uninstalled checkout, `python main.py filea fileb` also works.
+
+```sh
+treeweld --version
+treeweld --author
+treeweld --email
+treeweld --release-date
+```
+
+`--date` is an alias for `--release-date`. The metadata flags exit without
+opening the GUI.
 
 ## Compare folders
 

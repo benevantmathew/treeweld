@@ -1,3 +1,5 @@
+from contextlib import redirect_stdout
+import io
 import os
 import tempfile
 import unittest
@@ -7,6 +9,19 @@ from treeweld.main import main
 
 
 class CliTests(unittest.TestCase):
+    def test_release_metadata_flags_exit_before_opening_gui(self):
+        from treeweld.version import __author__, __email__, __release_date__
+
+        for flag, value in (("--author", __author__), ("--email", __email__),
+                            ("--release-date", __release_date__), ("--date", __release_date__)):
+            output = io.StringIO()
+            with self.subTest(flag=flag), redirect_stdout(output), patch("tkinter.Tk") as root:
+                with self.assertRaises(SystemExit) as exc:
+                    main([flag])
+                self.assertEqual(exc.exception.code, 0)
+                self.assertEqual(output.getvalue(), value + "\n")
+                root.assert_not_called()
+
     def test_folder_arguments_and_zenity_route_use_one_window(self):
         with tempfile.TemporaryDirectory() as directory:
             folders = [os.path.join(directory, name) for name in ("first", "second")]

@@ -6,7 +6,7 @@ import sys
 
 from treeweld.core.document import Document
 from treeweld.core.settings import THEMES, load_theme
-from treeweld.version import __version__
+from treeweld.version import __author__, __email__, __release_date__, __version__
 
 
 def build_parser():
@@ -24,6 +24,10 @@ def build_parser():
     parser.add_argument("--theme", choices=THEMES,
                         help="Override the theme for this run (default: dark; settings.json saves your preference)")
     parser.add_argument("-v", "--version", action="version", version=f"%(prog)s {__version__}")
+    parser.add_argument("-a", "--author", action="version", version=__author__, help="Show the author and exit")
+    parser.add_argument("-e", "--email", action="version", version=__email__, help="Show the contact email and exit")
+    parser.add_argument("-d", "--date", "--release-date", action="version", version=__release_date__,
+                        help="Show the release date and exit")
     return parser
 
 
