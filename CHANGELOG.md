@@ -1,6 +1,7 @@
 # 0.2.0 — 17 December 2026
 
-- Added a folder-view checkbox to hide Git-ignored files without hiding tracked counterparts or unsaved edits.
+- The folder view now hides Git-ignored files by default using each checkout’s Git rules. Uncheck “Hide Git-ignored files” to show them again.
+- A file stays visible if a copy on either side is not ignored or if it has unsaved edits.
 
 # 0.1.0 — 17 December 2026
 

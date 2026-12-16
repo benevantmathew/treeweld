@@ -75,7 +75,7 @@ class FolderWindow:
         bar = ttk.Frame(self.files_view)
         bar.pack(fill="x", pady=(0, 6))
         ttk.Label(bar, text="Changed files", style="Header.TLabel").pack(side="left")
-        self.hide_ignored = tk.BooleanVar(self.root, False)
+        self.hide_ignored = tk.BooleanVar(self.root, True)
         self.hide_ignored_checkbox = ttk.Checkbutton(bar, text="Hide Git-ignored files", variable=self.hide_ignored,
                                                     command=self.refresh_files)
         self.hide_ignored_checkbox.pack(side="left", padx=8)

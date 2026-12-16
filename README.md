@@ -56,7 +56,7 @@ list, to restore the last saved text without writing or deleting any files.
 The scan is recursive, compares on-disk contents, and skips `.git` and symlinks.
 Enable **Hide Git-ignored files** to filter ignored files using each checkout’s
 Git rules. Tracked counterparts and files with unsaved edits stay visible. The
-filter is off by default and has no effect outside Git repositories.
+filter is on by default and has no effect outside Git repositories.
 Binary files can be listed but not edited. A missing side is a blank pane; saving it creates the file, not deleting
 anything on the other side. Use Refresh to rescan the folders.
 

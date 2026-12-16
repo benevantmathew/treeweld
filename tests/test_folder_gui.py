@@ -134,6 +134,11 @@ class FolderWindowTests(unittest.TestCase):
         for root in (self.left, self.right):
             subprocess.run(["git", "-C", root, "init", "-q"], check=True)
             write_text(root, ".gitignore", "one.txt\ntwo.txt\n")
+        self.assertTrue(self.window.hide_ignored.get())
+        self.window.refresh_files()
+        self.wait(lambda: self.window.poll_job is None and not self.window.changes)
+        self.window.hide_ignored_checkbox.invoke()
+        self.wait(lambda: "one.txt" in self.window.changes)
         self.click_file("one.txt")
         editor = self.window.active_editor
         editor.editors[0].insert("1.0", "draft ")
